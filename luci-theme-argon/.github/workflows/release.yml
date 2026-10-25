@@ -14,17 +14,19 @@ concurrency:
 
 env:
   TZ: Asia/Shanghai
-  CONFIG_REPOSITORY: jerrykuku/luci-app-argon-config
 
 jobs:
   metadata:
-    name: Resolve release and config revision
+    name: Resolve release version
     runs-on: ubuntu-24.04
     outputs:
       prerelease: ${{ steps.version.outputs.prerelease }}
       apk_version: ${{ steps.version.outputs.apk_version }}
       ipk_version: ${{ steps.version.outputs.ipk_version }}
-      config_sha: ${{ steps.config.outputs.sha }}
+      package_release: ${{ steps.version.outputs.package_release }}
+      apk_i18n_version: ${{ steps.version.outputs.apk_i18n_version }}
+      ipk_i18n_version: ${{ steps.version.outputs.ipk_i18n_version }}
+      docs_branch: ${{ steps.branch.outputs.name }}
     steps:
       - uses: actions/checkout@v7
 
@@ -32,11 +34,12 @@ jobs:
         id: version
         run: python3 .github/scripts/release_metadata.py "$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
 
-      - name: Pin config source
-        id: config
+      - name: Select documentation branch
+        id: branch
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
-          bash .github/scripts/resolve_config.sh \
-            "https://github.com/${CONFIG_REPOSITORY}.git" "$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+          printf 'name=%s\n' "$DEFAULT_BRANCH" >> "$GITHUB_OUTPUT"
 
   checks:
     uses: ./.github/workflows/check.yml
@@ -176,7 +179,9 @@ jobs:
       - name: Prepare local packages
         env:
           RELEASE_VERSION: ${{ matrix.package_format == 'apk' && needs.metadata.outputs.apk_version || needs.metadata.outputs.ipk_version }}
-          CONFIG_SHA: ${{ needs.metadata.outputs.config_sha }}
+          PACKAGE_RELEASE: ${{ needs.metadata.outputs.package_release }}
+          ARGON_UPDATE_PRIMARY_URL: ${{ vars.ARGON_UPDATE_PRIMARY_URL }}
+          ARGON_UPDATE_FALLBACK_URL: ${{ vars.ARGON_UPDATE_FALLBACK_URL }}
         run: |
           mkdir -p sdk/package
 
@@ -184,20 +189,23 @@ jobs:
             --exclude='.git' \
             --exclude='sdk' \
             --exclude='artifacts' \
+            --exclude='/compat' \
             "${GITHUB_WORKSPACE}/" \
             sdk/package/luci-theme-argon/
 
-          git init sdk/package/luci-app-argon-config
-          git -C sdk/package/luci-app-argon-config remote add origin "https://github.com/${CONFIG_REPOSITORY}.git"
-          git -C sdk/package/luci-app-argon-config fetch --depth 1 origin "$CONFIG_SHA"
-          git -C sdk/package/luci-app-argon-config checkout --detach FETCH_HEAD
+          cp -a compat/luci-app-argon-config sdk/package/luci-app-argon-config
+
+          python3 .github/scripts/generate_update_site.py sources \
+            --primary "$ARGON_UPDATE_PRIMARY_URL" \
+            --fallback "${ARGON_UPDATE_FALLBACK_URL:-https://jerrykuku.github.io/luci-theme-argon/updates/stable.json}" \
+            --output sdk/package/luci-theme-argon/root/usr/share/argon/update-sources.json
 
           for makefile in \
             sdk/package/luci-theme-argon/Makefile \
             sdk/package/luci-app-argon-config/Makefile
           do
             sed -i -E "s/^(PKG_VERSION):=.*/\1:=${RELEASE_VERSION}/" "${makefile}"
-            sed -i -E "s/^(PKG_RELEASE):=.*/\1:=1/" "${makefile}"
+            sed -i -E "s/^(PKG_RELEASE):=.*/\1:=${PACKAGE_RELEASE}/" "${makefile}"
           done
 
       - name: Configure packages
@@ -221,7 +229,7 @@ jobs:
           luci_mk = Path('feeds/luci/luci.mk').read_text()
           supported = set(re.findall(r'^LUCI_LANG\.([A-Za-z0-9_]+)=', luci_mk, re.M))
           aliases = dict(re.findall(r'^LUCI_LC_ALIAS\.([A-Za-z0-9_]+)=(\S+)', luci_mk, re.M))
-          languages = sorted({po.parent.name for po in Path('package/luci-app-argon-config/po').glob('*/*.po')})
+          languages = sorted({po.parent.name for po in Path('package/luci-theme-argon/po').glob('*/*.po')})
 
           if not languages:
               raise SystemExit('::error::No Argon configuration translations found.')
@@ -304,6 +312,18 @@ jobs:
             exit 1
           fi
 
+      - name: Verify translation package versions
+        env:
+          PACKAGE_FORMAT: ${{ matrix.package_format }}
+          EXPECTED_VERSION: ${{ matrix.package_format == 'apk' && needs.metadata.outputs.apk_i18n_version || needs.metadata.outputs.ipk_i18n_version }}
+        run: |
+          python3 .github/scripts/check_translation_versions.py \
+            --format "${PACKAGE_FORMAT}" \
+            --directory "artifacts/${PACKAGE_FORMAT}" \
+            --manifest argon-config-i18n-packages.txt \
+            --expected-version "${EXPECTED_VERSION}" \
+            --apk-tool "${GITHUB_WORKSPACE}/sdk/staging_dir/host/bin/apk"
+
       - name: Upload build artifacts
         uses: actions/upload-artifact@v7
         with:
@@ -338,16 +358,29 @@ jobs:
           fail_on_unmatched_files: true
           files: release-assets/*
 
+  update-feeds:
+    name: Publish stable update feeds
+    needs: [release, metadata]
+    if: needs.metadata.outputs.prerelease == 'false' && vars.ARGON_UPDATES_ENABLED == 'true'
+    permissions:
+      contents: write
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/publish_updates.yml
+    with:
+      tag: ${{ github.ref_name }}
+    secrets: inherit
+
   sync-docs:
     name: Sync release docs
     runs-on: ubuntu-24.04
     needs: [release, metadata]
     if: needs.metadata.outputs.prerelease == 'false'
     steps:
-      - name: Checkout default branch
+      - name: Checkout release documentation branch
         uses: actions/checkout@v7
         with:
-          ref: master
+          ref: ${{ needs.metadata.outputs.docs_branch }}
           fetch-depth: 0
 
       - name: Update README and changelog
@@ -359,14 +392,16 @@ jobs:
           bash .github/scripts/update_release_docs.sh "${GITHUB_REF_NAME}"
 
       - name: Commit updated docs
+        env:
+          DOCS_BRANCH: ${{ needs.metadata.outputs.docs_branch }}
         run: |
-          if git diff --quiet -- Makefile README.md README_ZH.md RELEASE.md RELEASE_ZH.md; then
+          if git diff --quiet -- Makefile compat/luci-app-argon-config/Makefile README.md README_ZH.md RELEASE.md RELEASE_ZH.md; then
             echo "No documentation updates to commit."
             exit 0
           fi
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add Makefile README.md README_ZH.md RELEASE.md RELEASE_ZH.md
+          git add Makefile compat/luci-app-argon-config/Makefile README.md README_ZH.md RELEASE.md RELEASE_ZH.md
           git commit -m "docs: sync release notes for ${GITHUB_REF_NAME}"
-          git push origin HEAD:master
+          git push origin "HEAD:${DOCS_BRANCH}"
