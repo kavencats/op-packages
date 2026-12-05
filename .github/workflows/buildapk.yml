@@ -21,14 +21,15 @@ jobs:
         SDK:
           - openwrt-25.12
         pakgs:
-          - luci-app-msd_lite
+          #- luci-app-msd_lite
           - luci-app-ddns-go
           - luci-theme-argon
           - luci-app-lucky
-          - luci-app-adguardhome
+          #- luci-app-adguardhome
           - luci-app-smbuser
           - luci-app-tcpdump
           - luci-app-filemanager
+          - luci-app-iptv-channels
 
     steps:
       - uses: actions/checkout@v7
