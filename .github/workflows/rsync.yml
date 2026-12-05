@@ -39,6 +39,7 @@ jobs:
             ["luci-app-lucky"]="https://github.com/gdy666/luci-app-lucky"
             ["luci-app-oaf"]="https://github.com/destan19/OpenAppFilter"
             ["luci-app-filemanager"]="https://github.com/sbwml/luci-app-filemanager"
+            ["sciptv-channels"]="https://github.com/jiang7177/sciptv-channels"
             # 添加更多仓库，格式: ["本地目录"]="仓库URL"
             # ["another-repo"]="https://github.com/user/another-repo"
           )
