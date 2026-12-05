@@ -1,7 +1,9 @@
 // out: false
 
+// Keep type selectors weak so standalone .cbi-button-* variants set the fill.
 .btn,
 .cbi-button,
+input:where([type="button"], [type="submit"], [type="reset"]),
 .item::after {
   font-size: .875rem;
   line-height: 1.25rem;
@@ -36,19 +38,22 @@
   padding: 0;
 }
 
-.cbi-button:not(select) {
+.cbi-button:not(select),
+input:where([type="button"], [type="submit"], [type="reset"]) {
   appearance: none !important;
 }
 
 @media (hover: hover) {
   :is(.btn, .cbi-button):not(:disabled):not([disabled]):not([aria-disabled="true"]):not([disabled] *, [aria-disabled="true"] *):hover,
+  input:where([type="button"], [type="submit"], [type="reset"]):not(:disabled):not([disabled]):not([aria-disabled="true"]):not([disabled] *, [aria-disabled="true"] *):hover,
   .cbi-dynlist:not([disabled]):not([aria-disabled="true"]) > .item:hover::after {
     box-shadow: var(--button-hover-shadow);
   }
 }
 
 .btn:disabled,
-.cbi-button:disabled {
+.cbi-button:disabled,
+input:where([type="button"], [type="submit"], [type="reset"]):disabled {
   cursor: not-allowed;
   pointer-events: none;
   opacity: .5;
@@ -56,7 +61,8 @@
 }
 
 .btn:focus-visible,
-.cbi-button:focus-visible {
+.cbi-button:focus-visible,
+input:where([type="button"], [type="submit"], [type="reset"]):focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
@@ -64,7 +70,8 @@
 @media (prefers-reduced-motion: no-preference) {
   button.btn,
   button.cbi-button,
-  input.cbi-button {
+  input.cbi-button,
+  input:where([type="button"], [type="submit"], [type="reset"]) {
     transition: scale .15s ease-out, box-shadow .15s ease-out;
 
     &:not(:disabled):not([aria-disabled="true"]):not([data-static]):active {
@@ -102,10 +109,10 @@
 .cbi-button[value^="Back"],
 .cbi-button-neutral[onclick="handleConfig(event)"] {
   font-weight: normal;
-  color: var(--accent-text) !important;
+  color: var(--primary-button-text) !important;
   // Button edges follow their fill; the brighter accent border is for controls.
-  border: thin solid var(--button-bg, var(--primary));
-  background-color: var(--button-bg, var(--primary));
+  border: thin solid var(--button-bg, var(--primary-button-bg));
+  background-color: var(--button-bg, var(--primary-button-bg));
 }
 
 .cbi-page-actions .cbi-button-save,
@@ -128,10 +135,9 @@
 .cbi-button[value$="Apply"],
 .cbi-button[onclick="addKey(event)"] {
   font-weight: normal;
-  color: var(--accent-text) !important;
-  border: thin solid var(--primary);
-
-  background-color: var(--primary);
+  color: var(--primary-button-text) !important;
+  border: thin solid var(--primary-button-bg);
+  background-color: var(--primary-button-bg);
 }
 
 /* red */
@@ -232,12 +238,6 @@
     min-width: 0;
     max-width: 100%;
     gap: inherit;
-  }
-
-  .cbi-dropdown {
-    .open {
-      color: var(--accent-text);
-    }
   }
 }
 
